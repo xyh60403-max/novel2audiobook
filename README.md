@@ -26,7 +26,7 @@
 
 ```powershell
 python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install --no-index --no-deps _wheels\*.whl  # 离线轮子
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
 .\.venv\Scripts\python.exe tools\run_tests.py                                 # 350 项
 ```
 

@@ -1,0 +1,10 @@
+# 运行依赖（按需安装；纯标准库后端不需要任何依赖）
+# edge 后端 / m4b 封装
+edge-tts>=7.0
+imageio-ffmpeg>=0.5
+# sherpa_kokoro 离线后端
+sherpa-onnx>=1.10
+
+# 说明：
+# - dashscope（百炼）与 http_tts 后端只用标准库 urllib，不需要额外包
+# - Windows 上若 pip 直连不稳，可在命令后加 -i https://pypi.tuna.tsinghua.edu.cn/simple
