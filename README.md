@@ -3,7 +3,7 @@
 > 中文小说 → 多角色有声书的本地工具。纯 Python + 标准库优先，零显卡可跑。
 
 **免费开源，禁止商业倒卖。** 如果你是在付费渠道买到这份代码，请立即申请退款。
-官方仓库：`https://github.com/xyh60403-max/novel2audiobook`（发布前替换为真实地址）
+官方仓库：`https://github.com/xyh60403-max/novel2audiobook`
 
 ## 这是什么
 
