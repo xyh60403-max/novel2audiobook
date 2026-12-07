@@ -1,0 +1,21 @@
+{
+  "narrator": {
+    "voice": "zh-CN-YunyangNeural",
+    "speed": 1.0
+  },
+  "characters": {
+    "小明": {
+      "aliases": ["阿明"],
+      "voice": "zh-CN-YunxiNeural",
+      "speed": 1.0,
+      "traits": "少年，语气轻快，自称「我」"
+    },
+    "小红": {
+      "aliases": ["红姐"],
+      "voice": "zh-CN-XiaoxiaoNeural",
+      "speed": 0.98,
+      "traits": "年轻女性，语气温和"
+    }
+  },
+  "_note": "开源示例 cast：只含虚构角色，不含任何版权作品人物。"
+}
