@@ -10,6 +10,7 @@ import array
 import io
 import json
 import math
+import os
 import shutil
 import statistics
 import tempfile
@@ -1717,6 +1718,41 @@ class TestListenPolish(unittest.TestCase):
         segs = _speech_segments(samples)
         self.assertEqual(len(segs), 2, segs)
         self.assertAlmostEqual(_db_ratio(_rms(samples, *segs[1]), _rms(samples, *segs[0])), -1.0, delta=0.15)
+
+    def test_timeline_has_sentence_ids_and_units(self):
+        records = [
+            make_rec("ch01-p0001-s01", rtype="dialogue", text="第一句。", speaker="雪之下"),
+            make_rec("ch01-p0002-s01", rtype="dialogue", text="第二句。", speaker="雪之下"),
+            make_rec("ch01-p0003-s01", rtype="narration", text="旁白。", speaker=None),
+        ]
+        self.out_wav.parent.mkdir(parents=True, exist_ok=True)
+        old = os.environ.get("RENDER_TIMELINE")
+        os.environ["RENDER_TIMELINE"] = "1"
+        try:
+            render.render_records(
+                records,
+                self.cast,
+                MockBackend(sec_per_char=0.05, min_sec=0.10),
+                cache_dir=self.cache_dir,
+                output_path=self.out_wav,
+                lead_in_sec=0.0,
+                tail_out_sec=0.0,
+            )
+        finally:
+            if old is None:
+                os.environ.pop("RENDER_TIMELINE", None)
+            else:
+                os.environ["RENDER_TIMELINE"] = old
+        tl_path = self.out_wav.with_name(self.out_wav.name + ".timeline.json")
+        timeline = json.loads(tl_path.read_text(encoding="utf-8"))
+        self.assertEqual(timeline[0]["unit"], 1)
+        self.assertEqual(timeline[0]["id"], "ch01-p0001-s01")
+        self.assertEqual(timeline[0]["ids"], ["ch01-p0001-s01", "ch01-p0002-s01"])
+        self.assertEqual(timeline[0]["line"], 1)
+        self.assertEqual(timeline[0]["lines"], [1, 2])
+        self.assertEqual(timeline[1]["unit"], 2)
+        self.assertEqual(timeline[1]["id"], "ch01-p0003-s01")
+        self.assertEqual(timeline[1]["lines"], [3])
 
     # ---------- 4) 章头/章尾留白 ----------
 

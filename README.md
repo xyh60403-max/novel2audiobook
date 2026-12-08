@@ -34,6 +34,7 @@
 - **多角色**：cast 配置音色/语速/音高/风格；同一角色可配别名、状态变体。
 - **听审闭环**：`lint_script.py` 只读告警 + `quality_gate.py` 覆盖率门禁 + 人工 `corrected` 补丁。
 - **可复现**：内容寻址缓存；同一句/同一音色/同一参数命中缓存，改词只失效受影响句。
+- **局部重跑**：按 `.timeline.json` 的 unit 只重渲一句/一个单元，非破坏性、自动顺移后续时间轴。
 - **可脚本化**：三阶段全是非交互 CLI，`batch_run.py` 可批量跑并输出 `.done` 与仪表盘。
 
 ## 优点
@@ -79,7 +80,7 @@
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe tools\run_tests.py                                 # 411 项；依赖版权书/可选后端的用例会自动 skip
+.\.venv\Scripts\python.exe tools\run_tests.py                                 # 417 项（本地与公开 main）
 ```
 
 ```powershell

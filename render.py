@@ -1297,6 +1297,8 @@ class _RenderedUnit:
     speaker: Any
     is_narr: bool
     is_inner: bool
+    ids: tuple[str, ...] = ()
+    lines: tuple[int, ...] = ()
 
     def as_pause_meta(self) -> dict[str, Any]:
         """转成 `pause_tier` 需要的结构字段（不改动单元本身）。"""
@@ -1456,6 +1458,11 @@ def render_records(
     pool = _BackendPool(backend, provided=backends, log=say)
 
     units = build_units(records, cast, inner_speed_factor=inner_speed_factor)
+    line_by_id = {
+        str(rec.get("id")): line_no
+        for line_no, rec in enumerate(records, start=1)
+        if rec.get("id")
+    }
     say(f"[合并] {len(records)} 条记录 -> {len(units)} 个合成单元（同角色连续句已合并）")
 
     trimmed_entries: list[_RenderedUnit] = []
@@ -1646,6 +1653,16 @@ def render_records(
                 speaker=unit.get("speaker"),
                 is_narr=bool(unit["is_narr"]),
                 is_inner=bool(unit.get("is_inner")),
+                ids=tuple(
+                    str(rec.get("id"))
+                    for rec in unit["records"]
+                    if rec.get("id")
+                ),
+                lines=tuple(
+                    line_by_id[str(rec.get("id"))]
+                    for rec in unit["records"]
+                    if rec.get("id") and str(rec.get("id")) in line_by_id
+                ),
             )
         )
 
@@ -1684,7 +1701,7 @@ def render_records(
         chapter_pcm.extend(make_silence(lead_in_sec))
 
     prev_unit: _RenderedUnit | None = None
-    for unit in trimmed_entries:
+    for unit_index, unit in enumerate(trimmed_entries, start=1):
         gain = voice_gains.get(unit.gain_key, 1.0)
         # 旁白整体压低 1.2 dB：角色对白相对更靠前，旁白退到背后
         if unit.is_narr:
@@ -1733,6 +1750,11 @@ def render_records(
             end_sec = len(chapter_pcm) / TARGET_SAMPLE_RATE
             timeline.append(
                 {
+                    "unit": unit_index,
+                    "id": unit.ids[0] if unit.ids else None,
+                    "ids": list(unit.ids),
+                    "line": unit.lines[0] if unit.lines else None,
+                    "lines": list(unit.lines),
                     "start": round(start_sec, 3),
                     "end": round(end_sec, 3),
                     "speaker": unit.speaker,
