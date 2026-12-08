@@ -9,7 +9,7 @@
 
 [▶ demo/alice_1min.wav](demo/alice_1min.wav)
 
-公版《Alice's Adventures in Wonderland》片段，用来听多角色切换、旁白/对话音色和停顿；不是本书正文。
+公版《Alice's Adventures in Wonderland》片段，用来听多角色切换、旁白/对话音色和停顿；**不含版权小说正文**。
 
 ## 这是什么
 
