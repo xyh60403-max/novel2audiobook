@@ -103,6 +103,8 @@ SYSTEM_PROMPT = (
     "10. evidence 为 \"none\" 时 speaker 必须是 \"unknown\"；label/vocative/action 三种证据"
     "会被程序按原文核对，编不出来就会被退回 unknown。\n"
     "11. 拿不准就写 \"pronoun\" 或 \"none\"，不要为了显得确定而拔高证据等级。\n"
+    "12. 若【已知角色】中有通用龙套角色（如儿童、男路人、女路人），遇到无名群众、小孩、男女路人时，"
+    "优先归入对应龙套角色；不要仅因没有姓名就一律写 \"unknown\"。\n"
 )
 
 
