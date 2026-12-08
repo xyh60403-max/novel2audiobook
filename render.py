@@ -902,12 +902,22 @@ def ref_audio_fingerprint(path: str | Path | None, *, log: Callable[[str], None]
         return None
     target = Path(path)
     try:
-        digest = hashlib.sha256(target.read_bytes()).hexdigest()[:12]
-        return f"sha256:{digest}"
+        data = target.read_bytes()
     except OSError:
         if log:
             log(f"[参考音频缺失] {target}，缓存键按文件名占位（补上文件后会重合成）")
         return f"missing:{target.name}"
+    # GPT-SoVITS 的 prompt_text 放在同名 .txt sidecar；转写变了也必须让缓存失效。
+    # 没有 sidecar 时保持旧键不变（历史 cast 不重跑）。
+    sidecar = target.with_suffix(".txt")
+    if sidecar.exists():
+        try:
+            text = sidecar.read_text(encoding="utf-8", errors="replace").strip()
+        except OSError:
+            text = "<unreadable>"
+        data += b"\0sidecar:" + text.encode("utf-8")
+    digest = hashlib.sha256(data).hexdigest()[:12]
+    return f"sha256:{digest}"
 
 
 def compute_cache_key(

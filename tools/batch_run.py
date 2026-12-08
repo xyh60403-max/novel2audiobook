@@ -249,6 +249,34 @@ def _backend_choices() -> list[str]:
     return list(CLI_BACKEND_CHOICES)
 
 
+def postcheck(ds_jsonl: Path, cast_path: Path) -> dict:
+    """attribute 后跑只读 lint + 覆盖率门禁；失败只记录，不阻断渲染。"""
+    try:
+        import lint_script  # noqa: PLC0415
+        import quality_gate  # noqa: PLC0415
+
+        issues = lint_script.lint_file(ds_jsonl, cast_path)
+        records = [
+            json.loads(line)
+            for line in ds_jsonl.read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
+        dialogue, unknown, coverage = quality_gate.compute(records)
+        counts: dict[str, int] = {}
+        for issue in issues:
+            counts[issue.rule] = counts.get(issue.rule, 0) + 1
+        return {
+            "lint_issues": len(issues),
+            "lint_rules": counts,
+            "gate": quality_gate.verdict(dialogue, coverage, degraded=unknown),
+            "gate_dialogue": dialogue,
+            "gate_unknown": unknown,
+            "gate_coverage": round(coverage, 1),
+        }
+    except Exception as exc:  # noqa: BLE001 - 后检失败不阻断出片
+        return {"postcheck_error": str(exc)[:200]}
+
+
 def process_one(args, txt: Path) -> dict:
     cid = chapter_id(txt)
     out_dir: Path = args.out_dir
@@ -271,6 +299,7 @@ def process_one(args, txt: Path) -> dict:
 
     metrics = {"chapter": cid, "title": txt.stem, "continuation_max": max_continuation(ds_jsonl)}
     metrics.update(parse_attr_output(attr_out))
+    metrics.update(postcheck(ds_jsonl, args.cast))
 
     if not args.skip_render:
         render_out = run_stage(build_render_cmd(args, ds_jsonl, wav), ROOT)
@@ -328,7 +357,7 @@ def main(argv: list[str] | None = None) -> int:
     args.cache_dir.mkdir(parents=True, exist_ok=True)
     args.cast = abs_path(args.cast)
 
-    files = sorted(f for f in args.dir.glob(args.pattern) if "_ep" in f.name and f.suffix == ".txt")
+    files = sorted(f for f in args.dir.glob(args.pattern) if f.suffix == ".txt")
     files = [f for f in files if not re.search(r"_ep\d+_\d+", f.name)]  # 排除合并稿 web_ep02_03
     if args.only:
         wanted = {s.strip() for s in args.only.split(",") if s.strip()}
@@ -371,8 +400,11 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"  [失败] {r['chapter']}: {r['error'][:120]}")
             else:
                 consec_fail = 0
+                extra = ""
+                if "lint_issues" in r:
+                    extra += f" lint={r['lint_issues']} gate={r.get('gate', '—')}"
                 print(f"  [完成] {r['chapter']} 覆盖={r.get('coverage', '—')}% "
-                      f"降级={r.get('degraded', '—')} 耗时={r.get('seconds')}s")
+                      f"降级={r.get('degraded', '—')}{extra} 耗时={r.get('seconds')}s")
             if max_fail and consec_fail >= max_fail:
                 aborted = True
                 pending = sum(1 for x in futures if not x.done())
@@ -409,6 +441,24 @@ def main(argv: list[str] | None = None) -> int:
     for r in deg:
         rate = (r["degraded"] / (r.get("duration_s") or 1))
         lines.append(f"- `{r['chapter']}` 降级 {r['degraded']} 句（{r.get('duration_s', 0):.0f}s 音频）")
+    lint_rows = [r for r in ok if "lint_issues" in r]
+    lines += ["", "## Lint / 门禁"]
+    if lint_rows:
+        lines += ["| 章 | 告警 | 门禁 | 主要规则 |", "| :--- | ---: | :--- | :--- |"]
+        for r in sorted(lint_rows, key=lambda x: -x.get("lint_issues", 0)):
+            counts = r.get("lint_rules") or {}
+            top = max(counts.items(), key=lambda kv: kv[1])[0] if counts else "—"
+            lines.append(
+                f"| `{r['chapter']}` | {r.get('lint_issues', 0)} | {r.get('gate', '—')} | {top} |"
+            )
+        small = [f"`{r['chapter']}`" for r in lint_rows if r.get("gate") == "SMALL_SAMPLE"]
+        red = [f"`{r['chapter']}`" for r in lint_rows if r.get("gate") == "RED"]
+        force = [f"`{r['chapter']}`" for r in lint_rows if r.get("gate") == "FORCE_LISTEN"]
+        lines += ["", "- SMALL_SAMPLE：" + ("、".join(small) or "无")]
+        lines += ["- RED：" + ("、".join(red) or "无")]
+        lines += ["- FORCE_LISTEN：" + ("、".join(force) or "无")]
+    else:
+        lines.append("- 无（未跑后检或旧结果）")
     lines += ["", "## continuation > 5（疑漏闭引号）"]
     lines += [f"- `{r['chapter']}` 连续 {r['continuation_max']} 段" for r in warns] or ["- 无"]
     if aborted:

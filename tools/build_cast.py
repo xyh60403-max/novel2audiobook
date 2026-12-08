@@ -309,6 +309,17 @@ def build_draft(
     }
 
 
+def format_summary(draft: dict[str, Any]) -> list[str]:
+    """摘要行；继承自 base cast 的角色可能没有 _archetype_hint。"""
+    lines: list[str] = []
+    for name, meta in (draft.get("characters") or {}).items():
+        lines.append(
+            f"  {name:16s} {str(meta.get('voice')):8s} "
+            f"speed={meta.get('speed')} hint={meta.get('_archetype_hint', '')}"
+        )
+    return lines
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Stage 0：自动生成 cast 草案")
     parser.add_argument("--dir", type=Path, default=Path("book"))
@@ -332,8 +343,7 @@ def main(argv: list[str] | None = None) -> int:
     args.out.write_text(json.dumps(draft, ensure_ascii=False, indent=2), encoding="utf-8")
 
     print(f"[完成] {args.out}  角色 {len(draft['characters'])} 个")
-    for name, meta in draft["characters"].items():
-        print(f"  {name:16s} {meta['voice']:8s} speed={meta['speed']} hint={meta['_archetype_hint']}")
+    print("\n".join(format_summary(draft)))
     return 0
 
 

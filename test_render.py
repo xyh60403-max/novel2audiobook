@@ -639,6 +639,13 @@ class TestPronunciation(unittest.TestCase):
         # 词表可能是空的（当前三组替换实测无效已撤销），只要不抛异常即可
         self.assertGreaterEqual(render.load_pronunciation(path), 0)
 
+    def test_sister_normalized_to_mainland(self):
+        path = WORKSPACE / "pronunciation.json"
+        if not path.exists():
+            self.skipTest("没有 pronunciation.json")
+        render.load_pronunciation(path)
+        self.assertEqual(render.normalize_for_tts("姊姊"), "姐姐。")
+
 
 class TestShortLineNormalize(unittest.TestCase):
     """极短句：句首长停顿符号要剥掉，句末要有收束点。"""
@@ -1128,6 +1135,17 @@ class TestBackendAbstraction(unittest.TestCase):
         missing = render.ref_audio_fingerprint(self.tmp_dir / "nope.wav")
         self.assertEqual(missing, "missing:nope.wav")
         self.assertIsNone(render.ref_audio_fingerprint(None))
+
+    def test_ref_audio_fingerprint_includes_sidecar_text(self):
+        sidecar = self.ref_a.with_suffix(".txt")
+        base = render.ref_audio_fingerprint(self.ref_a)
+        sidecar.write_text("如果从这里开始的话", encoding="utf-8")
+        changed = render.ref_audio_fingerprint(self.ref_a)
+        self.assertNotEqual(base, changed)
+        sidecar.write_text("换一句转写", encoding="utf-8")
+        self.assertNotEqual(changed, render.ref_audio_fingerprint(self.ref_a))
+        sidecar.unlink()
+        self.assertEqual(base, render.ref_audio_fingerprint(self.ref_a))
 
     def test_ref_audio_fingerprint_changes_cache_key(self):
         common = dict(

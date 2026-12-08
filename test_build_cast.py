@@ -192,6 +192,12 @@ class TestBuildCast(unittest.TestCase):
         self.assertEqual(draft["narrator"], base["narrator"])
         self.assertEqual(draft["characters"]["乙"]["voice"], "sid:12")
 
+    def test_format_summary_handles_inherited_without_hint(self):
+        draft = {"characters": {"昴": {"voice": "sid:1", "speed": 1.0}}}
+        text = "\n".join(build_cast.format_summary(draft))
+        self.assertIn("昴", text)
+        self.assertIn("sid:1", text)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

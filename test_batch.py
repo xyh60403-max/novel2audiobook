@@ -237,6 +237,104 @@ class TestAutoCast(unittest.TestCase):
             self.assertTrue((out / "_summary.md").exists())
 
 
+class TestFileDiscovery(unittest.TestCase):
+    """通用化：batch_run 不应只认文件名含 `_ep` 的输入。"""
+
+    def test_vol3_naming_is_accepted(self):
+        seen: list[str] = []
+
+        def fake_prepare(args, files):
+            return {"built": False, "reason": "ok"}
+
+        def fake_process(args, txt):
+            seen.append(batch_run.chapter_id(txt))
+            return {"chapter": batch_run.chapter_id(txt), "skipped": False, "coverage": 90.0}
+
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "src"
+            src.mkdir()
+            (src / "vol3_ch02.txt").write_text("章", encoding="utf-8")
+            (src / "vol3_rest1.txt").write_text("章", encoding="utf-8")
+            out = Path(tmp) / "out"
+            orig = batch_run.prepare_cast, batch_run.process_one
+            batch_run.prepare_cast, batch_run.process_one = fake_prepare, fake_process
+            try:
+                code = batch_run.main(
+                    [
+                        "--dir", str(src), "--pattern", "vol3_*.txt",
+                        "--only", "vol3_ch02,vol3_rest1",
+                        "--out-dir", str(out), "--cast", str(Path(tmp) / "c.json"),
+                        "--workers", "1",
+                    ]
+                )
+            finally:
+                batch_run.prepare_cast, batch_run.process_one = orig
+
+        self.assertEqual(code, 0)
+        self.assertEqual(sorted(seen), ["vol3_ch02", "vol3_rest1"])
+
+
+class TestPostcheck(unittest.TestCase):
+    def test_postcheck_small_sample(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ds = Path(tmp) / "rest1_ds.jsonl"
+            rows = [
+                {"id": f"p{i}", "type": "dialogue", "speaker": "unknown" if i < 2 else "甲"}
+                for i in range(6)
+            ]
+            ds.write_text(
+                "\n".join(json.dumps(r, ensure_ascii=False) for r in rows) + "\n",
+                encoding="utf-8",
+            )
+            cast = Path(tmp) / "cast.json"
+            cast.write_text(
+                json.dumps({"characters": {"甲": {"voice": "zh-CN-YunxiNeural"}}}, ensure_ascii=False),
+                encoding="utf-8",
+            )
+            result = batch_run.postcheck(ds, cast)
+        self.assertEqual(result["gate"], "SMALL_SAMPLE")
+        self.assertEqual(result["gate_dialogue"], 6)
+        self.assertEqual(result["gate_unknown"], 2)
+        self.assertIn("lint_issues", result)
+
+    def test_summary_contains_lint_and_small_sample(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "src"
+            src.mkdir()
+            (src / "vol3_rest1.txt").write_text("章", encoding="utf-8")
+            out = Path(tmp) / "out"
+
+            def fake_prepare(args, files):
+                return {"built": False, "reason": "ok"}
+
+            def fake_process(args, txt):
+                return {
+                    "chapter": "vol3_rest1",
+                    "skipped": False,
+                    "coverage": 66.7,
+                    "lint_issues": 2,
+                    "lint_rules": {"DEGRADED_WITH_NEARBY_CUE": 2},
+                    "gate": "SMALL_SAMPLE",
+                }
+
+            orig = batch_run.prepare_cast, batch_run.process_one
+            batch_run.prepare_cast, batch_run.process_one = fake_prepare, fake_process
+            try:
+                code = batch_run.main(
+                    [
+                        "--dir", str(src), "--pattern", "vol3_*.txt",
+                        "--out-dir", str(out), "--cast", str(Path(tmp) / "c.json"),
+                    ]
+                )
+            finally:
+                batch_run.prepare_cast, batch_run.process_one = orig
+            text = (out / "_summary.md").read_text(encoding="utf-8")
+        self.assertEqual(code, 0)
+        self.assertIn("Lint / 门禁", text)
+        self.assertIn("SMALL_SAMPLE", text)
+        self.assertIn("vol3_rest1", text)
+
+
 class TestBackendFlag(unittest.TestCase):
     """batch_run 的 --backend 必须真的传到 render.py（默认仍是 sherpa）。"""
 

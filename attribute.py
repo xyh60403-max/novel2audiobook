@@ -583,7 +583,6 @@ def apply_item(
     allow_narration_change: bool = False,
     min_conf: float = DEFAULT_MIN_CONF,
     min_conf_pronoun: float | None = None,
-    trust_high_conf_label: bool = False,
     evidence_gate: str = "enforce",
     aliases: Mapping[str, str] | None = None,
     neighbor_texts: Sequence[str] = (),
@@ -692,10 +691,7 @@ def apply_item(
 
             # 先留一份「模型原始候选」，下面无论被闸门还是置信度降级都要用到它
             candidate_name = name
-            trusted_label = (
-                trust_high_conf_label and rejected and evidence == "label" and conf >= 0.9
-            )
-            if rejected and evidence_gate == "enforce" and not trusted_label:
+            if rejected and evidence_gate == "enforce":
                 name = None
             if rejected and evidence_gate != "off":
                 record["evidence_rejected"] = rejected
@@ -716,11 +712,9 @@ def apply_item(
                 record.pop("attr_candidate", None)
                 if evidence:
                     record["evidence"] = evidence
-                if evidence == "pronoun" or (weak and evidence_gate != "off") or trusted_label:
+                if evidence == "pronoun" or (weak and evidence_gate != "off"):
                     record["needs_review"] = True
-                    if trusted_label:
-                        record["evidence_weak"] = rejected
-                    elif weak:
+                    if weak:
                         record["evidence_weak"] = weak
                 if meta:
                     record["attr_meta"] = dict(meta)
@@ -1125,7 +1119,6 @@ def attribute_records(
     max_consecutive_failures: int = DEFAULT_MAX_CONSECUTIVE_FAILURES,
     min_conf: float = DEFAULT_MIN_CONF,
     min_conf_pronoun: float | None = None,
-    trust_high_conf_label: bool = False,
     roster_extra: Sequence[str] = (),
     aliases: Mapping[str, str] | None = None,
     traits: Mapping[str, str] | None = None,
@@ -1217,7 +1210,6 @@ def attribute_records(
                 allow_narration_change=(include_narration or narration_hint),
                 min_conf=min_conf,
                 min_conf_pronoun=min_conf_pronoun,
-                trust_high_conf_label=trust_high_conf_label,
                 evidence_gate=evidence_gate,
                 aliases=aliases,
                 neighbor_texts=neighbors,
@@ -2185,7 +2177,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument(
         "--block-min-len", type=int, default=3,
-        help="对话块复核的最小块长（默认 3；设 2 会把双句对白也送复核，用于 A/B）",
+        help="对话块复核的最小块长（默认 3；仅高降级章救援用，设 2 会增加复核/错判风险，不作放量默认）",
     )
     parser.add_argument("--redo", action="store_true", help="重跑已由 LLM 处理过的记录")
     parser.add_argument(
@@ -2205,10 +2197,6 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--min-conf", type=float, default=DEFAULT_MIN_CONF,
         help=f"说话人置信度闸门：低于此值自动降级为 unknown（默认 {DEFAULT_MIN_CONF}，设 0 关闭）",
-    )
-    parser.add_argument(
-        "--trust-high-conf-label", action="store_true",
-        help="label 证据被规则否决但 conf>=0.9 时仍采纳（标 needs_review，实验性）",
     )
     parser.add_argument(
         "--traits-filter", action="store_true",
@@ -2337,7 +2325,6 @@ def main(argv: list[str] | None = None) -> int:
         narration_hint=args.narration_hint,
         min_conf=args.min_conf,
         min_conf_pronoun=args.min_conf_pronoun,
-        trust_high_conf_label=args.trust_high_conf_label,
         roster_extra=roster_extra,
         aliases=aliases,
         traits=traits,

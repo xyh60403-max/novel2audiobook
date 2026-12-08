@@ -20,6 +20,12 @@ import tts.edge as edge_mod
 from tts.edge import EdgeTTSBackend, rate_string
 from tts.http_tts import HTTPTTSBackend, _endpoint_url
 from tts.dashscope_tts import DashScopeTTSBackend, decode_wav
+try:
+    from tts.gpt_sovits import GPTSoVITSBackend
+    _HAS_GPT_SOVITS = True
+except ImportError:  # 公开库不含 gpt_sovits.py
+    GPTSoVITSBackend = None  # type: ignore[assignment]
+    _HAS_GPT_SOVITS = False
 from tts.base import TTSBackendUnavailableError, TTSError
 
 
@@ -578,6 +584,126 @@ class TestDashScopeTTS(unittest.TestCase):
     def test_registered_in_factory_and_cli_choices(self):
         self.assertIsInstance(tts.create_backend("dashscope"), DashScopeTTSBackend)
         self.assertIn("dashscope", tts.CLI_BACKEND_CHOICES)
+
+
+@unittest.skipUnless(_HAS_GPT_SOVITS, "gpt_sovits 未包含在当前发行版")
+class TestGPTSoVITS(unittest.TestCase):
+    """GPT-SoVITS 原生 /tts：本地假服务端验证协议、sidecar、前缀映射与重试。"""
+
+    def setUp(self):
+        self.server = _Server(("127.0.0.1", 0), _make_handler())
+        self.server.requests = []
+        self.server.gets = []
+        self.server.responder = lambda req: (200, "audio/wav", make_wav_bytes(0.2, rate=32000))
+        self.server.get_responder = lambda path: (200, "audio/wav", make_wav_bytes(0.2, rate=32000))
+        self.thread = threading.Thread(
+            target=lambda: self.server.serve_forever(poll_interval=0.02), daemon=True
+        )
+        self.thread.start()
+        self.base = f"http://127.0.0.1:{self.server.server_address[1]}"
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.ref = Path(self.tmp.name) / "rem.wav"
+        self.ref.write_bytes(make_wav_bytes(0.5, rate=32000))
+        self.txt = self.ref.with_suffix(".txt")
+        self.txt.write_text("如果从这里开始的话", encoding="utf-8")
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join(timeout=3)
+
+    def _backend(self, **kw):
+        params = dict(
+            base_url=self.base,
+            remote_ref_prefix="/root/GPT-SoVITS/ref_audio",
+            retry_backoff=0.0,
+            timeout=5,
+        )
+        params.update(kw)
+        return GPTSoVITSBackend(**params)
+
+    def test_request_shape_and_remote_prefix(self):
+        audio = self._backend().synthesize("你好。", "rem", ref_audio=str(self.ref))
+        self.assertEqual(audio.sample_rate, 32000)
+        self.assertEqual(audio.channels, 1)
+        body = self.server.requests[-1]["body"]
+        self.assertEqual(self.server.requests[-1]["path"], "/tts")
+        self.assertEqual(body["text"], "你好。")
+        self.assertEqual(body["text_lang"], "zh")
+        self.assertEqual(body["prompt_lang"], "zh")
+        self.assertEqual(body["prompt_text"], "如果从这里开始的话")
+        self.assertEqual(body["ref_audio_path"], "/root/GPT-SoVITS/ref_audio/rem.wav")
+        self.assertFalse(body["streaming_mode"])
+        self.assertEqual(body["media_type"], "wav")
+        self.assertNotIn("speed_factor", body)
+
+    def test_without_remote_prefix_uses_local_path(self):
+        self._backend(remote_ref_prefix="").synthesize("你好。", "rem", ref_audio=str(self.ref))
+        body = self.server.requests[-1]["body"]
+        self.assertEqual(body["ref_audio_path"], str(self.ref))
+
+    def test_speed_factor_only_when_not_one(self):
+        self._backend().synthesize("你好。", "rem", speed=1.2, ref_audio=str(self.ref))
+        self.assertAlmostEqual(self.server.requests[-1]["body"]["speed_factor"], 1.2, places=3)
+
+    def test_missing_sidecar_makes_no_request(self):
+        self.txt.unlink()
+        with self.assertRaises(TTSError) as ctx:
+            self._backend().synthesize("你好。", "rem", ref_audio=str(self.ref))
+        self.assertIn("缺少参考音频转写", str(ctx.exception))
+        self.assertEqual(self.server.requests, [])
+
+    def test_empty_sidecar_makes_no_request(self):
+        self.txt.write_text("   ", encoding="utf-8")
+        with self.assertRaises(TTSError) as ctx:
+            self._backend().synthesize("你好。", "rem", ref_audio=str(self.ref))
+        self.assertIn("为空", str(ctx.exception))
+        self.assertEqual(self.server.requests, [])
+
+    def test_missing_base_url_fails_fast(self):
+        backend = GPTSoVITSBackend(base_url="")
+        with self.assertRaises(TTSBackendUnavailableError):
+            backend.synthesize("你好。", "rem", ref_audio=str(self.ref))
+
+    def test_500_retries_then_raises(self):
+        self.server.responder = lambda req: (500, "text/plain", b"server down")
+        with self.assertRaises(TTSError):
+            self._backend(retries=2).synthesize("你好。", "rem", ref_audio=str(self.ref))
+        self.assertEqual(len(self.server.requests), 3)
+
+    def test_400_is_not_retried(self):
+        self.server.responder = lambda req: (400, "text/plain", b"bad request")
+        with self.assertRaises(TTSError):
+            self._backend(retries=2).synthesize("你好。", "rem", ref_audio=str(self.ref))
+        self.assertEqual(len(self.server.requests), 1)
+
+    def test_non_wav_content_type_raises(self):
+        self.server.responder = lambda req: (200, "text/html", b"<html>bad</html>")
+        with self.assertRaises(TTSError) as ctx:
+            self._backend().synthesize("你好。", "rem", ref_audio=str(self.ref))
+        self.assertIn("非 WAV", str(ctx.exception))
+
+    def test_timeout_is_retried(self):
+        calls = {"n": 0}
+
+        def opener(*args, **kwargs):
+            calls["n"] += 1
+            raise TimeoutError("timed out")
+
+        with self.assertRaises(TTSError):
+            self._backend(opener=opener, retries=2).synthesize(
+                "你好。", "rem", ref_audio=str(self.ref)
+            )
+        self.assertEqual(calls["n"], 3)
+
+    def test_factory_and_cli_choices(self):
+        backend = tts.create_backend("gpt_sovits", base_url=self.base)
+        self.assertIsInstance(backend, GPTSoVITSBackend)
+        self.assertIn("gpt_sovits", tts.CLI_BACKEND_CHOICES)
+
+    def test_model_version_tracks_endpoint(self):
+        self.assertTrue(self._backend().model_version.startswith("gpt_sovits@"))
 
 
 if __name__ == "__main__":

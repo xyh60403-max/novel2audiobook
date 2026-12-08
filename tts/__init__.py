@@ -13,6 +13,12 @@ from tts.mock import MockBackend
 from tts.piper import PiperBackend
 from tts.sherpa_kokoro import SherpaKokoroBackend
 
+try:
+    from tts.gpt_sovits import GPTSoVITSBackend
+    _HAS_GPT_SOVITS = True
+except ImportError:  # 公开库不含 gpt_sovits.py；本地开发库才提供
+    _HAS_GPT_SOVITS = False
+
 __all__ = [
     "AudioData",
     "TTSBackend",
@@ -27,10 +33,16 @@ __all__ = [
     "DashScopeTTSBackend",
     "create_backend",
 ]
+if _HAS_GPT_SOVITS:
+    __all__.append("GPTSoVITSBackend")
 
 # 供 CLI 的 --backend choices 使用：这里列出的都能 create_backend；
 # kokoro（PyTorch）已停用，故意不列，避免用户误选一个必然失败的档。
-CLI_BACKEND_CHOICES = ("mock", "piper", "sherpa_kokoro", "edge", "http_tts", "dashscope")
+CLI_BACKEND_CHOICES = (
+    "mock", "piper", "sherpa_kokoro", "edge", "http_tts",
+    *(("gpt_sovits",) if _HAS_GPT_SOVITS else ()),
+    "dashscope",
+)
 
 
 def create_backend(name: str, **kwargs: Any) -> TTSBackend:
@@ -48,9 +60,13 @@ def create_backend(name: str, **kwargs: Any) -> TTSBackend:
         return EdgeTTSBackend(**kwargs)
     if key in ("http_tts", "http", "openai_tts"):
         return HTTPTTSBackend(**kwargs)
+    if key in ("gpt_sovits", "gpt-sovits", "gptsovits"):
+        if not _HAS_GPT_SOVITS:
+            raise TTSBackendUnavailableError(
+                "TTS 后端 gpt_sovits 不可用：当前发行版未包含 tts/gpt_sovits.py"
+            )
+        return GPTSoVITSBackend(**kwargs)
     if key in ("dashscope", "dashscope_tts", "bailian"):
         return DashScopeTTSBackend(**kwargs)
-    raise TTSError(
-        f"不支持的 TTS 后端: {name!r}"
-        f"（当前可用: mock, kokoro, piper, sherpa_kokoro, edge, http_tts, dashscope）"
-    )
+    available = ", ".join(CLI_BACKEND_CHOICES)
+    raise TTSError(f"不支持的 TTS 后端: {name!r}（当前可用: {available}）")

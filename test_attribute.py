@@ -1190,26 +1190,27 @@ class TestEscalateReview(unittest.TestCase):
         self.assertEqual(info["reason"], "manual_protected")
 
 
-class TestTrustHighConfLabel(unittest.TestCase):
-    """label 被否决但 conf>=0.9：默认丢弃，开关打开时采纳并标 needs_review。"""
+class TestHighConfLabelRejected(unittest.TestCase):
+    """label 被否决即使 conf>=0.9 也默认丢弃。"""
 
     def _item(self):
         return {"id": "a", "speaker": "帕克", "type": "dialogue",
                 "evidence": "label", "speaker_conf": 0.9}
 
-    def test_default_drops_it(self):
+    def test_high_conf_label_rejected_by_default(self):
         rec = make_rec("a", text="「随便。」")
         attribute.apply_item(rec, self._item(), evidence_gate="enforce")
         self.assertEqual(rec["speaker"], "unknown")
         self.assertTrue(rec.get("attr_candidate"))
 
-    def test_trusted_keeps_it_with_review_flag(self):
-        rec = make_rec("a", text="「随便。」")
-        attribute.apply_item(rec, self._item(), evidence_gate="enforce",
-                             trust_high_conf_label=True)
-        self.assertEqual(rec["speaker"], "帕克")
-        self.assertTrue(rec["needs_review"])
-        self.assertIn("label", rec["evidence_weak"])
+
+class TestTrustFlagRemoved(unittest.TestCase):
+    """--trust-high-conf-label 已从 CLI 删除；传入应被 argparse 拒绝。"""
+
+    def test_cli_rejects_removed_flag(self):
+        with self.assertRaises(SystemExit) as ctx:
+            attribute.main(["--trust-high-conf-label", "dummy.jsonl"])
+        self.assertEqual(ctx.exception.code, 2)
 
 
 class TestLabelToActionFallback(unittest.TestCase):
