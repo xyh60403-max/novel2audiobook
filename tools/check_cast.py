@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import argparse
 import glob
-import importlib.util
 import json
 import re
 import sys
@@ -30,7 +29,7 @@ EDGE_VOICE = re.compile(r"^[a-z]{2,3}-[A-Z]{2,3}-[A-Za-z0-9]+Neural$")
 SID_VOICE = re.compile(r"^sid:\d+$")
 PITCH = re.compile(r"^[+-]\d+(?:\.\d+)?Hz$")
 PROD_BACKENDS = {"edge", "dashscope", "sherpa_kokoro", "http_tts"}
-if importlib.util.find_spec("tts.gpt_sovits") is not None:
+if (ROOT / "tts" / "gpt_sovits.py").exists():
     PROD_BACKENDS.add("gpt_sovits")
 OTHER_BACKENDS = {"mock", "piper"}
 

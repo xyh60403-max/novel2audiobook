@@ -80,7 +80,7 @@
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe tools\run_tests.py                                 # 417 项（本地与公开 main）
+.\.venv\Scripts\python.exe tools\run_tests.py                                 # 418 项（本地与公开 main）
 ```
 
 ```powershell

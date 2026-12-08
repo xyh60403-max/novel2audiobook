@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
+import json
 import sys
+import tempfile
 import unittest
 from array import array
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT / "tools"))
+sys.path.insert(0, str(ROOT))
 
+import render  # noqa: E402
 import rerender_unit as ru  # noqa: E402
 
 SR = 24000
@@ -70,6 +74,41 @@ class TestParseUnits(unittest.TestCase):
     def test_reject_zero(self):
         with self.assertRaises(ValueError):
             ru.parse_units("0")
+
+
+class TestCliDryRun(unittest.TestCase):
+    def test_dry_run_writes_no_output(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            wav = tmp / "ch.wav"
+            render.write_wav_atomic(wav, array("h", [0] * 2400))
+            timeline = [
+                {
+                    "unit": 1, "start": 0.0, "end": 0.1, "ids": ["p1"],
+                    "line": 1, "lines": [1], "type": "narration",
+                    "speaker": None, "text": "测试。",
+                }
+            ]
+            tl_path = tmp / "ch.wav.timeline.json"
+            tl_path.write_text(json.dumps(timeline, ensure_ascii=False), encoding="utf-8")
+            cast = tmp / "cast.json"
+            cast.write_text(
+                json.dumps({"narrator": {"voice": "sid:1"}}, ensure_ascii=False),
+                encoding="utf-8",
+            )
+            code = ru.main(
+                [
+                    "--timeline", str(tl_path),
+                    "--units", "1",
+                    "--cast", str(cast),
+                    "--backend", "mock",
+                    "--cache-dir", str(tmp / "cache"),
+                    "--dry-run",
+                ]
+            )
+            self.assertEqual(code, 0)
+            self.assertFalse((tmp / "ch_patched.wav").exists())
+            self.assertFalse((tmp / "ch_patched.wav.timeline.json").exists())
 
 
 if __name__ == "__main__":

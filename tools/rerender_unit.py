@@ -8,6 +8,10 @@
 5. 默认输出 `*_patched.wav` / `*_patched.timeline.json`；`--in-place` 先备份再写回。
 
 多 unit 一律按 unit 号从后往前处理，避免前面的 Δt 让后面的索引错位。
+
+DSH 沙箱备注：`--m4b` 的 make_m4b 子进程在 DSH workspace-write 下可能因
+tempfile DACL 失败；本机 PowerShell 正常。沙箱内可用
+`out/_tmp_tests/_m4b_run.py` 验证同一组参数。
 """
 
 from __future__ import annotations
